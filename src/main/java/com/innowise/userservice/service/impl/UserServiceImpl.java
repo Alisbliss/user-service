@@ -48,6 +48,14 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional(readOnly = true)
+    public UserResponse getByEmail(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException(USER_NOT_FOUND + email));
+        return userMapper.toResponse(user);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Page<UserResponse> getAll(String name, String surname, Pageable pageable) {
         Specification<User> specification = Specification
                 .where(UserSpecification.nameLike(name))

@@ -9,6 +9,7 @@ import org.springframework.data.domain.Pageable;
 public interface UserService {
     UserResponse create(UserCreateRequest request);
     UserResponse getById(Long id);
+    UserResponse getByEmail(String email);
     Page<UserResponse> getAll(String name, String surname, Pageable pageable);
     UserResponse update(Long id, UserUpdateRequest request);
     void activate(Long id);
