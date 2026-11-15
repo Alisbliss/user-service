@@ -9,7 +9,7 @@ import org.springframework.data.domain.Pageable;
 import java.util.List;
 
 public interface PaymentCardService {
-    PaymentCardResponse create(PaymentCardCreateRequest request);
+    PaymentCardResponse create(Long userId, PaymentCardCreateRequest request);
     PaymentCardResponse getById(Long id);
     Page<PaymentCardResponse> getAll(String name, String surname, Pageable pageable);
     List<PaymentCardResponse> getByUserId(Long userId);

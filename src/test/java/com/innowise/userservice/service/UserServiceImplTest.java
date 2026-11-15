@@ -22,6 +22,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,7 +30,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 public class UserServiceImplTest {
@@ -76,6 +79,21 @@ public class UserServiceImplTest {
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("Email already exists");
         verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void create_shouldSetActiveTrueWhenRequestActiveIsNull() {
+        UserCreateRequest request = createRequest();
+        request.setActive(null);
+        User entity = new User();
+        entity.setActive(true);
+        when(userRepository.existsByEmail(request.getEmail())).thenReturn(false);
+        when(userMapper.toEntity(request)).thenReturn(entity);
+        when(userRepository.save(entity)).thenReturn(entity);
+        when(userMapper.toResponse(entity)).thenReturn(new UserResponse());
+        userService.create(request);
+
+        assertThat(entity.getActive()).isTrue();
     }
 
     //getById
@@ -145,25 +163,17 @@ public class UserServiceImplTest {
     //activate
     @Test
     void activate_shouldSetActiveTrue() {
-        User entity = new User();
-        entity.setActive(false);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(entity));
+        when(userRepository.updateActive(eq(1L), eq(true), any(LocalDateTime.class))).thenReturn(1);
         userService.activate(1L);
-
-        assertThat(entity.getActive()).isTrue();
-        verify(userRepository).save(entity);
+        verify(userRepository).updateActive(eq(1L), eq(true), any(LocalDateTime.class));
     }
 
     //deactivate
     @Test
     void deactivate_shouldSetActiveFalse() {
-        User entity = new User();
-        entity.setActive(true);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(entity));
+        when(userRepository.updateActive(eq(1L), eq(false), any(LocalDateTime.class))).thenReturn(1);
         userService.deactivate(1L);
-
-        assertThat(entity.getActive()).isFalse();
-        verify(userRepository).save(entity);
+        verify(userRepository).updateActive(eq(1L), eq(false), any(LocalDateTime.class));
     }
 
     //delete

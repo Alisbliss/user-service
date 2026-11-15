@@ -26,6 +26,4 @@ public class UserUpdateRequest {
 
     @Email
     private String email;
-
-    private Boolean active;
 }

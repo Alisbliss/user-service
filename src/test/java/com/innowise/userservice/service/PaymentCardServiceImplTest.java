@@ -5,7 +5,7 @@ import com.innowise.userservice.dto.PaymentCardResponse;
 import com.innowise.userservice.dto.PaymentCardUpdateRequest;
 import com.innowise.userservice.entity.PaymentCard;
 import com.innowise.userservice.entity.User;
-import com.innowise.userservice.exception.BusinessException;
+import com.innowise.userservice.exception.CardLimitExceededException;
 import com.innowise.userservice.exception.ConflictException;
 import com.innowise.userservice.exception.ResourceNotFoundException;
 import com.innowise.userservice.mapper.PaymentCardMapper;
@@ -25,13 +25,16 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 public class PaymentCardServiceImplTest {
@@ -46,7 +49,6 @@ public class PaymentCardServiceImplTest {
 
     private PaymentCardCreateRequest createRequest() {
         PaymentCardCreateRequest request = new PaymentCardCreateRequest();
-        request.setUserId(1L);
         request.setNumber("4276123456789012");
         request.setHolder("ALEX ALEKSANDROV");
         request.setExpirationDate(LocalDate.of(2030, 8, 31));
@@ -62,28 +64,28 @@ public class PaymentCardServiceImplTest {
         user.setId(1L);
         PaymentCard card = new PaymentCard();
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(cardRepository.countByUserId(1L)).thenReturn(3L);
+        when(cardRepository.countByUserIdAndActiveTrue(1L)).thenReturn(3L);
         when(cardRepository.existsByNumber(request.getNumber())).thenReturn(false);
         when(cardMapper.toEntity(request)).thenReturn(card);
         when(cardRepository.save(card)).thenReturn(card);
         when(cardMapper.toResponse(card)).thenReturn(new PaymentCardResponse());
-        cardService.create(request);
+        cardService.create(1L, request);
 
         assertThat(card.getUser()).isSameAs(user);
         verify(cardRepository).save(card);
     }
 
     @Test
-    void create_shouldThrowBusinessWhenLimitReached() {
+    void create_shouldThrowCardLimitExceededWhenLimitReached() {
         PaymentCardCreateRequest request = createRequest();
         User user = new User();
         user.setId(1L);
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(cardRepository.countByUserId(1L)).thenReturn(5L);
+        when(cardRepository.countByUserIdAndActiveTrue(1L)).thenReturn(5L);
 
-        assertThatThrownBy(() -> cardService.create(request))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("5 cards");
+        assertThatThrownBy(() -> cardService.create(1L, request))
+                .isInstanceOf(CardLimitExceededException.class)
+                .hasMessageContaining("5 active cards");
     }
 
     @Test
@@ -92,11 +94,28 @@ public class PaymentCardServiceImplTest {
         User user = new User();
         user.setId(1L);
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(cardRepository.countByUserId(1L)).thenReturn(0L);
+        when(cardRepository.countByUserIdAndActiveTrue(1L)).thenReturn(0L);
         when(cardRepository.existsByNumber(request.getNumber())).thenReturn(true);
 
-        assertThatThrownBy(() -> cardService.create(request))
+        assertThatThrownBy(() -> cardService.create(1L, request))
                 .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void create_shouldAllowWhenFiveCardsButOnlyFourActive() {
+        PaymentCardCreateRequest request = createRequest();
+        User user = new User();
+        user.setId(1L);
+        PaymentCard card = new PaymentCard();
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(cardRepository.countByUserIdAndActiveTrue(1L)).thenReturn(4L);
+        when(cardRepository.existsByNumber(request.getNumber())).thenReturn(false);
+        when(cardMapper.toEntity(request)).thenReturn(card);
+        when(cardRepository.save(card)).thenReturn(card);
+        when(cardMapper.toResponse(card)).thenReturn(new PaymentCardResponse());
+        cardService.create(1L, request);
+
+        verify(cardRepository).save(card);
     }
 
     //getById
@@ -184,21 +203,37 @@ public class PaymentCardServiceImplTest {
     void activate_shouldSetTrue() {
         PaymentCard card = new PaymentCard();
         card.setActive(false);
+        User user = new User();
+        user.setId(1L);
+        card.setUser(user);
         when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
+        when(cardRepository.countByUserIdAndActiveTrue(1L)).thenReturn(0L);
+        when(cardRepository.updateActive(eq(1L), eq(true), any(LocalDateTime.class))).thenReturn(1);
         cardService.activate(1L);
 
-        assertThat(card.getActive()).isTrue();
+        verify(cardRepository).updateActive(eq(1L), eq(true), any(LocalDateTime.class));
+    }
+
+    @Test
+    void activate_shouldThrowWhenLimitReached() {
+        PaymentCard card = new PaymentCard();
+        card.setActive(false);
+        User user = new User();
+        user.setId(1L);
+        card.setUser(user);
+        when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
+        when(cardRepository.countByUserIdAndActiveTrue(1L)).thenReturn(5L);
+
+        assertThatThrownBy(() -> cardService.activate(1L))
+                .isInstanceOf(CardLimitExceededException.class);
     }
 
     //deactivate
     @Test
     void deactivate_shouldSetFalse() {
-        PaymentCard card = new PaymentCard();
-        card.setActive(true);
-        when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
+        when(cardRepository.updateActive(eq(1L), eq(false), any(LocalDateTime.class))).thenReturn(1);
         cardService.deactivate(1L);
-
-        assertThat(card.getActive()).isFalse();
+        verify(cardRepository).updateActive(eq(1L), eq(false), any(LocalDateTime.class));
     }
 
     //delete

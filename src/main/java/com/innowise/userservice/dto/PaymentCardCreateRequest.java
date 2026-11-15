@@ -16,9 +16,6 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @AllArgsConstructor
 public class PaymentCardCreateRequest {
-    @NotNull
-    private Long userId;
-
     @NotBlank
     @Size(max = 19)
     private String number;

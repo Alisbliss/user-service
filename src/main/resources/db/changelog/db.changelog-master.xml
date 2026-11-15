@@ -8,4 +8,6 @@
     <include file="changes/001-create-users-table.xml" relativeToChangelogFile="true"/>
     <include file="changes/002-create-payment-cards-table.xml" relativeToChangelogFile="true"/>
     <include file="changes/003-add-indexes.xml" relativeToChangelogFile="true"/>
+    <include file="changes/004-add-not-null-constraints.xml" relativeToChangelogFile="true"/>
+    <include file="changes/005-add-unique-card-number.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

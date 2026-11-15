@@ -5,9 +5,9 @@ import com.innowise.userservice.dto.PaymentCardResponse;
 import com.innowise.userservice.dto.PaymentCardUpdateRequest;
 import com.innowise.userservice.entity.PaymentCard;
 import com.innowise.userservice.entity.User;
-import com.innowise.userservice.exception.BusinessException;
+import com.innowise.userservice.exception.CardLimitExceededException;
+import com.innowise.userservice.exception.CardNotFoundException;
 import com.innowise.userservice.exception.ConflictException;
-import com.innowise.userservice.exception.ResourceNotFoundException;
 import com.innowise.userservice.mapper.PaymentCardMapper;
 import com.innowise.userservice.repository.PaymentCardRepository;
 import com.innowise.userservice.repository.UserRepository;
@@ -21,6 +21,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service("paymentCardService")
@@ -34,12 +35,12 @@ public class PaymentCardServiceImpl implements PaymentCardService {
 
     @Override
     @Transactional
-    @CacheEvict(value = "users", key = "#request.userId")
-    public PaymentCardResponse create(PaymentCardCreateRequest request) {
-        User user = userRepository.findById(request.getUserId())
-                .orElseThrow(() -> new ResourceNotFoundException("User " + request.getUserId() + " not found"));
-        if (cardRepository.countByUserId(user.getId()) >= MAX_CARDS_PER_USER) {
-            throw new BusinessException("User already has " + MAX_CARDS_PER_USER + " cards");
+    @CacheEvict(value = "users", key = "#userId")
+    public PaymentCardResponse create(Long userId, PaymentCardCreateRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new CardNotFoundException("User " + userId + " not found"));
+        if (cardRepository.countByUserIdAndActiveTrue(user.getId()) >= MAX_CARDS_PER_USER) {
+            throw new CardLimitExceededException("User already has " + MAX_CARDS_PER_USER + " active cards");
         }
         if (cardRepository.existsByNumber(request.getNumber())) {
             throw new ConflictException("Card number already exists");
@@ -53,7 +54,7 @@ public class PaymentCardServiceImpl implements PaymentCardService {
     @Transactional(readOnly = true)
     public PaymentCardResponse getById(Long id) {
         PaymentCard card = cardRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(CARD_NOT_FOUND + id));
+                .orElseThrow(() -> new CardNotFoundException(CARD_NOT_FOUND + id));
         return cardMapper.toResponse(card);
     }
 
@@ -70,7 +71,7 @@ public class PaymentCardServiceImpl implements PaymentCardService {
     @Transactional(readOnly = true)
     public List<PaymentCardResponse> getByUserId(Long userId) {
         if (!userRepository.existsById(userId)) {
-            throw new ResourceNotFoundException("User " + userId + " not found");
+            throw new CardNotFoundException("User " + userId + " not found");
         }
         return cardRepository.findByUserId(userId).stream()
                 .map(cardMapper::toResponse)
@@ -82,7 +83,7 @@ public class PaymentCardServiceImpl implements PaymentCardService {
     @CacheEvict(value = "users", allEntries = true)
     public PaymentCardResponse update(Long id, PaymentCardUpdateRequest request) {
         PaymentCard card = cardRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(CARD_NOT_FOUND + id));
+                .orElseThrow(() -> new CardNotFoundException(CARD_NOT_FOUND + id));
         if (request.getNumber() != null && !request.getNumber().equals(card.getNumber())
                 && cardRepository.existsByNumber(request.getNumber())) {
             throw new ConflictException("Card number already in use");
@@ -96,19 +97,25 @@ public class PaymentCardServiceImpl implements PaymentCardService {
     @CacheEvict(value = "users", allEntries = true)
     public void activate(Long id) {
         PaymentCard card = cardRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(CARD_NOT_FOUND + id));
-        card.setActive(true);
-        cardRepository.save(card);
+                .orElseThrow(() -> new CardNotFoundException(CARD_NOT_FOUND + id));
+        if (Boolean.FALSE.equals(card.getActive())
+                && cardRepository.countByUserIdAndActiveTrue(card.getUser().getId()) >= MAX_CARDS_PER_USER) {
+            throw new CardLimitExceededException("User already has " + MAX_CARDS_PER_USER + " active cards");
+        }
+        int updated = cardRepository.updateActive(id, true, LocalDateTime.now());
+        if (updated == 0) {
+            throw new CardNotFoundException(CARD_NOT_FOUND + id);
+        }
     }
 
     @Override
     @Transactional
     @CacheEvict(value = "users", allEntries = true)
     public void deactivate(Long id) {
-        PaymentCard card = cardRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(CARD_NOT_FOUND + id));
-        card.setActive(false);
-        cardRepository.save(card);
+        int updated = cardRepository.updateActive(id, false, LocalDateTime.now());
+        if (updated == 0) {
+            throw new CardNotFoundException(CARD_NOT_FOUND + id);
+        }
     }
 
     @Override
@@ -116,7 +123,7 @@ public class PaymentCardServiceImpl implements PaymentCardService {
     @CacheEvict(value = "users", allEntries = true)
     public void delete(Long id) {
         if (!cardRepository.existsById(id)) {
-            throw new ResourceNotFoundException(CARD_NOT_FOUND + id);
+            throw new CardNotFoundException(CARD_NOT_FOUND + id);
         }
         cardRepository.deleteById(id);
     }

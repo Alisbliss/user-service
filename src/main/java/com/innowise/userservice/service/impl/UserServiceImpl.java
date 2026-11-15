@@ -5,20 +5,21 @@ import com.innowise.userservice.dto.UserResponse;
 import com.innowise.userservice.dto.UserUpdateRequest;
 import com.innowise.userservice.entity.User;
 import com.innowise.userservice.exception.ConflictException;
-import com.innowise.userservice.exception.ResourceNotFoundException;
+import com.innowise.userservice.exception.UserNotFoundException;
 import com.innowise.userservice.mapper.UserMapper;
 import com.innowise.userservice.repository.UserRepository;
 import com.innowise.userservice.repository.specification.UserSpecification;
 import com.innowise.userservice.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
 
 @Service
 @RequiredArgsConstructor
@@ -42,7 +43,7 @@ public class UserServiceImpl implements UserService {
     @Cacheable(value = "users", key = "#id")
     public UserResponse getById(Long id) {
         User user = userRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(USER_NOT_FOUND + id));
+                .orElseThrow(() -> new UserNotFoundException(USER_NOT_FOUND + id));
         return userMapper.toResponse(user);
     }
 
@@ -50,7 +51,7 @@ public class UserServiceImpl implements UserService {
     @Transactional(readOnly = true)
     public UserResponse getByEmail(String email) {
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResourceNotFoundException(USER_NOT_FOUND + email));
+                .orElseThrow(() -> new UserNotFoundException(USER_NOT_FOUND + email));
         return userMapper.toResponse(user);
     }
 
@@ -65,10 +66,10 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    @CachePut(value = "users", key = "#id")
+    @CacheEvict(value = "users", key = "#id")
     public UserResponse update(Long id, UserUpdateRequest request) {
         User user = userRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(USER_NOT_FOUND + id));
+                .orElseThrow(() -> new UserNotFoundException(USER_NOT_FOUND + id));
         if (request.getEmail() != null && !request.getEmail().equals(user.getEmail())
                 && userRepository.existsByEmail(request.getEmail())) {
             throw new ConflictException("Email already in use");
@@ -81,20 +82,20 @@ public class UserServiceImpl implements UserService {
     @Transactional
     @CacheEvict(value = "users", key = "#id")
     public void activate(Long id) {
-        User user = userRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(USER_NOT_FOUND + id));
-        user.setActive(true);
-        userRepository.save(user);
+        int updated = userRepository.updateActive(id, true, LocalDateTime.now());
+        if (updated == 0) {
+            throw new UserNotFoundException(USER_NOT_FOUND + id);
+        }
     }
 
     @Override
     @Transactional
     @CacheEvict(value = "users", key = "#id")
     public void deactivate(Long id) {
-        User user = userRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(USER_NOT_FOUND + id));
-        user.setActive(false);
-        userRepository.save(user);
+        int updated = userRepository.updateActive(id, false, LocalDateTime.now());
+        if (updated == 0) {
+            throw new UserNotFoundException(USER_NOT_FOUND + id);
+        }
     }
 
     @Override
@@ -102,7 +103,7 @@ public class UserServiceImpl implements UserService {
     @CacheEvict(value = "users", key = "#id")
     public void delete(Long id) {
         if (!userRepository.existsById(id)) {
-            throw new ResourceNotFoundException(USER_NOT_FOUND + id);
+            throw new UserNotFoundException(USER_NOT_FOUND + id);
         }
         userRepository.deleteById(id);
     }

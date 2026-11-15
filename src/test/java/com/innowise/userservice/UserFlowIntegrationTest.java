@@ -1,21 +1,20 @@
 package com.innowise.userservice;
 
 import com.innowise.userservice.dto.UserCreateRequest;
-import com.innowise.userservice.dto.UserResponse;
 import com.innowise.userservice.repository.UserRepository;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.GenericContainer;
@@ -24,16 +23,17 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import tools.jackson.databind.ObjectMapper;
 
-import javax.crypto.SecretKey;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.util.Date;
 import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,6 +61,8 @@ public class UserFlowIntegrationTest {
         registry.add("spring.cache.type", () -> "redis");
     }
 
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
     @Autowired
     private MockMvc mockMvc;
     @Autowired
@@ -82,6 +84,17 @@ public class UserFlowIntegrationTest {
         cache.clear();
         this.usersCache = cache;
 
+        when(jwtDecoder.decode(anyString())).thenAnswer(invocation -> {
+            String token = invocation.getArgument(0);
+            String[] parts = token.split("-");
+            return Jwt.withTokenValue(token)
+                    .header("alg", "RS256")
+                    .claim("user_id", Long.parseLong(parts[1]))
+                    .claim("role", parts[2])
+                    .claim("type", "access")
+                    .build();
+        });
+
         this.adminToken = generateToken(1L, "ADMIN");
         UserCreateRequest request = createRequest();
         request.setEmail("setup-user@example.com");
@@ -90,16 +103,7 @@ public class UserFlowIntegrationTest {
     }
 
     private String generateToken(Long userId, String role) {
-        String secret = "my-super-secret-key-that-is-at-least-256-bits-long-12345";
-        SecretKey key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
-        return Jwts.builder()
-                .subject("test@example.com")
-                .claim("userId", userId)
-                .claim("role", role)
-                .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + 900000))
-                .signWith(key)
-                .compact();
+        return "token-" + userId + "-" + role;
     }
 
     private UserCreateRequest createRequest() {
@@ -158,11 +162,6 @@ public class UserFlowIntegrationTest {
         assertThat(userRepository.findById(id)).isPresent();
         assertThat(userRepository.findById(id).orElseThrow().getName()).isEqualTo("Kostya");
 
-        //assert: cache refreshed by @CachePut
-        Cache.ValueWrapper cached = Objects.requireNonNull(usersCache.get(id), "Cache entry missing");
-        UserResponse cachedUser = (UserResponse) Objects.requireNonNull(cached.get(), "Cached value missing");
-        assertThat(cachedUser.getName()).isEqualTo("Kostya");
-
         //DELETE-204
         mockMvc.perform(delete("/api/users/{id}", id)
                         .header("Authorization", "Bearer " + adminToken))
@@ -171,6 +170,20 @@ public class UserFlowIntegrationTest {
         //assert: removed from DB and cache
         assertThat(userRepository.findById(id)).isEmpty();
         assertThat(usersCache.get(id)).isNull();
+    }
+
+    //CREATE-201 with active
+    @Test
+    void createUser_withoutActiveShouldDefaultToTrue() throws Exception {
+        UserCreateRequest request = createRequest();
+        request.setActive(null);
+
+        mockMvc.perform(post("/api/users")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.active").value(true));
     }
 
     //error cases
@@ -344,21 +357,92 @@ public class UserFlowIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
-    //cache case
+    //PATCH status-deactivate
     @Test
-    void getById_shouldReturnFromCacheOnSecondCall() throws Exception {
-        Mockito.reset(userRepository);
+    void updateUserStatus_shouldDeactivate() throws Exception {
+        mockMvc.perform(patch("/api/users/{id}/status", this.userId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":false}"))
+                .andExpect(status().isNoContent());
 
-        //GET first-200 from DB
         mockMvc.perform(get("/api/users/{id}", this.userId)
-                .header("Authorization", "Bearer " + userToken))
-                .andExpect(status().isOk());
-        verify(userRepository, times(1)).findById(this.userId);
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(false));
+    }
 
-        //GET second-200 from cache
+    //PATCH status to activate
+    @Test
+    void updateUserStatus_shouldActivate() throws Exception {
+        //first activate
+        mockMvc.perform(patch("/api/users/{id}/status", this.userId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":false}"))
+                .andExpect(status().isNoContent());
+
+        //than activate
+        mockMvc.perform(patch("/api/users/{id}/status", this.userId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":true}"))
+                .andExpect(status().isNoContent());
+
         mockMvc.perform(get("/api/users/{id}", this.userId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(true));
+    }
+
+    //PATCH status-404
+    @Test
+    void updateUserStatus_shouldReturn404WhenNotFound() throws Exception {
+        mockMvc.perform(patch("/api/users/{id}/status", 9999)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":true}"))
+                .andExpect(status().isNotFound());
+    }
+
+    //PATCH status-400(active-null)
+    @Test
+    void updateUserStatus_shouldReturn400WhenActiveIsNull() throws Exception {
+        mockMvc.perform(patch("/api/users/{id}/status", this.userId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    //negative security
+    @Test
+    void getUser_withoutTokenReturns401() throws Exception {
+        mockMvc.perform(get("/api/users/{id}", 1))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void getUser_withUserTokenOnAnotherIdReturns403() throws Exception {
+        //id=999 is not user's
+        mockMvc.perform(get("/api/users/{id}", 999)
                         .header("Authorization", "Bearer " + userToken))
-                .andExpect(status().isOk());
-        verify(userRepository, times(1)).findById(this.userId);
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getAllUsers_withUserTokenReturns403() throws Exception {
+        mockMvc.perform(get("/api/users")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void createUser_withUserTokenReturns403() throws Exception {
+        mockMvc.perform(post("/api/users")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest())))
+                .andExpect(status().isForbidden());
     }
 }

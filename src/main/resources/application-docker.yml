@@ -1,9 +1,14 @@
 spring:
   datasource:
-    url: jdbc:postgresql://postgres:5432/userdb
-    username: postgres
-    password: postgres
+    url: ${DB_URL:jdbc:postgresql://postgres-user:5432/userdb}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
   data:
     redis:
-      host: redis
-      port: 6379
+      host: ${SPRING_DATA_REDIS_HOST:redis}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: http://auth-service:8082/.well-known/jwks.json
