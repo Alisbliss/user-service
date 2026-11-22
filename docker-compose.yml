@@ -39,7 +39,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: docker
     ports:
-      - "8080:8080"
+      - "8081:8081"
 
 volumes:
   postgres_data:

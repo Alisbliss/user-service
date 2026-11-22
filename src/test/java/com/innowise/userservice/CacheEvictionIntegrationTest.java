@@ -94,7 +94,7 @@ class CacheEvictionIntegrationTest {
             String[] parts = token.split("-");
             return Jwt.withTokenValue(token)
                     .header("alg", "RS256")
-                    .claim("user_id", Long.parseLong(parts[1]))
+                    .claim("userId", Long.parseLong(parts[1]))
                     .claim("role", parts[2])
                     .claim("type", "access")
                     .build();

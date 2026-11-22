@@ -1,4 +1,4 @@
-package com.innowise.userservice.security;
+package com.innowise.userservice.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

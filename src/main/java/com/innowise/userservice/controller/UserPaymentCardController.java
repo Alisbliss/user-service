@@ -24,14 +24,14 @@ public class UserPaymentCardController {
     private final PaymentCardService paymentCardService;
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN') or #userId == authentication.principal.claims['user_id']")
+    @PreAuthorize("hasRole('ADMIN') or #userId == authentication.principal.claims['userId']")
     public ResponseEntity<PaymentCardResponse> create(@PathVariable Long userId,
                                                       @Valid @RequestBody PaymentCardCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(paymentCardService.create(userId, request));
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN') or #userId == authentication.principal.claims['user_id']")
+    @PreAuthorize("hasRole('ADMIN') or #userId == authentication.principal.claims['userId']")
     public ResponseEntity<List<PaymentCardResponse>> getByUserId(@PathVariable Long userId) {
         return ResponseEntity.ok(paymentCardService.getByUserId(userId));
     }

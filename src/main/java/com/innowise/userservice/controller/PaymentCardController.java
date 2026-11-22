@@ -29,7 +29,7 @@ public class PaymentCardController {
     private final PaymentCardService paymentCardService;
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<PaymentCardResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(paymentCardService.getById(id));
     }
@@ -44,35 +44,35 @@ public class PaymentCardController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<PaymentCardResponse> update(@PathVariable Long id,
                                                       @Valid @RequestBody PaymentCardUpdateRequest request) {
         return ResponseEntity.ok(paymentCardService.update(id, request));
     }
 
     @PatchMapping("/{id}/activate")
-    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<Void> activate(@PathVariable Long id) {
         paymentCardService.activate(id);
         return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/deactivate")
-    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<Void> deactivate(@PathVariable Long id) {
         paymentCardService.deactivate(id);
         return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         paymentCardService.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @paymentCardService.isCardOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<Void> updateStatus(@PathVariable Long id,
                                              @Valid @RequestBody CardStatusRequest request) {
         if (Boolean.TRUE.equals(request.getActive())) {

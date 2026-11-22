@@ -22,6 +22,4 @@ public class PaymentCardUpdateRequest {
 
     @Future
     private LocalDate expirationDate;
-
-    private Boolean active;
 }

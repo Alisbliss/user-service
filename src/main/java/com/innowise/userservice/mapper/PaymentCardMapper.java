@@ -19,7 +19,7 @@ public interface PaymentCardMapper {
     @Mapping(target = "updatedAt", ignore = true)
     PaymentCard toEntity(PaymentCardCreateRequest request);
 
-    @Mapping(target = "active", constant = "true")
+    @Mapping(target = "active", ignore = true)
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "user", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
